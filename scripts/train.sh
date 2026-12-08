@@ -10,6 +10,7 @@ stage1_tokens="${STAGE1_TOKENS:-2100000000}"
 decay_tokens="${DECAY_TOKENS:-900000000}"
 mix_start_tokens="${MIX_START_TOKENS:-1500000000}"
 warmup_tokens="${WARMUP_TOKENS:-10000000}"
+cooldown_shape="${COOLDOWN_SHAPE:-linear}"  # linear (reference), sqrt, or cosine
 export OMP_NUM_THREADS="${OMP_NUM_THREADS:-4}"
 export TORCHINDUCTOR_COMPILE_THREADS="${TORCHINDUCTOR_COMPILE_THREADS:-4}"
 export PYTHONUNBUFFERED=1
@@ -26,7 +27,7 @@ if (( $# > 0 )); then
     resume=1
     [[ -f "${1#--resume=}" ]] || { echo "Checkpoint not found: ${1#--resume=}" >&2; exit 1; }
   else
-    echo "Usage: GPU_ID=0 OUT_DIR=runs/my_run bash scripts/train.sh [--resume CHECKPOINT]" >&2
+    echo "Usage: GPU_ID=0 OUT_DIR=runs/my_run [COOLDOWN_SHAPE=linear|sqrt|cosine] bash scripts/train.sh [--resume CHECKPOINT]" >&2
     exit 2
   fi
 fi
@@ -63,7 +64,7 @@ printf '%s\n' training >"$out_dir/status"
   --stage1-tokens "$stage1_tokens" --decay-tokens "$decay_tokens" \
   --mix-start-tokens "$mix_start_tokens" \
   --micro-batch 20 --grad-accum 4 --seq-len 2048 \
-  --lr 6e-4 --muon-lr 8e-4 --warmup-tokens "$warmup_tokens" \
+  --lr 6e-4 --muon-lr 8e-4 --warmup-tokens "$warmup_tokens" --cooldown-shape "$cooldown_shape" \
   --attn flash --loss-backend liger --dtype bf16 \
   --sampled-softmax pr360 --full-softmax-at-decay \
   --compile --compile-mode max-autotune-no-cudagraphs \

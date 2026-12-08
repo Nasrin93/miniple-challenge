@@ -1,0 +1,77 @@
+# Experiment proposal — Cooldown shape in the WSD schedule
+
+- Team / authors: **Nasrin Hamidi (team leader)**, Noah Sisay Feleke, Elizabeth Fernando, Chamanoy Sotvoldieva
+- Primary track: **A — Quality at equal tokens** (random initialization, exact 2,999,910,400-token budget)
+- One-sentence research question: At a fixed 3B-token budget, does replacing the linear learning-rate cooldown with a (1 − sqrt) cooldown lower the final validation loss of the 146.5M MiniPLE model?
+- Hypothesis and mechanism:
+  The reference uses a Warmup–Stable–Decay (WSD) schedule. Its last 5,493 updates (≈ 900M tokens, 30% of training) decay the LR linearly from the peak to zero. Let f ∈ [0, 1] be the fraction of the cooldown completed. The candidate replaces `1 − f` with `1 − sqrt(f)`, the form proposed by Hägele et al. (2024, Sec. 3.2). Over the cooldown, the two shapes differ as follows (computed from the implemented schedule):
+
+  | Shape | Mean LR (× peak) | Updates below 50% of peak | Updates below 10% of peak |
+  |---|---:|---:|---:|
+  | linear (control) | 0.50 | 50% | 10% |
+  | 1 − sqrt (candidate) | 0.33 | 75% | 19% |
+  | cosine (ablation) | 0.50 | 50% | 20.5% |
+
+  The (1 − sqrt) cooldown drops the LR *faster* at the start (29% of peak at the cooldown midpoint, versus 50% for linear). It then spends a long final stretch at a very low LR. Hägele et al. report that (1 − sqrt) gives a lower loss than a linear cooldown and that the gap grows with training length (their Fig. 4). Their text gives no mechanism for this. They only describe the cooldown as "a smooth transition to a basin in the loss landscape". We consider two possible explanations:
+  - **H-tail:** the gain comes from more updates at a very low LR at the end, which remove more optimization noise.
+  - **H-mean:** the gain comes from a lower average LR over the whole cooldown.
+
+  Prediction: the candidate reaches a lower final frozen validation CE than the control. Whether this transfers to this model, to the Muon optimizer, to a 30% cooldown and to this data curriculum is the open question. The paper used AdamW and mostly 20% cooldowns.
+- Primary metric and exact success criterion:
+  Full-vocabulary next-token CE on the frozen 128 × 2048 validation set (`scripts/evaluate_loss.py`, batch 20, BF16), at exactly 2,999,910,400 tokens. These thresholds are fixed before any result is seen:
+  - **Supported:** candidate CE is lower than the control (3.0082439556717873) by more than 0.005 nats.
+  - **Inconclusive:** the difference is smaller than 0.005 nats in either direction. The seed-to-seed variation of the baseline is unknown. We have asked the instructor whether a reference value exists and will revise this threshold only before results are available.
+  - **Rejected:** candidate CE is higher than the control by more than 0.005 nats.
+  - Secondary: the four zero-shot benchmarks (HellaSwag acc_norm, PIQA acc, ARC-Easy acc, ARC-Challenge acc_norm), full sets, no `--limit`.
+- Control and treatment:
+  - Control: the supplied assignment 3B baseline (CE 3.0082439556717873). We use it without retraining only after all four training-stream SHA256s match `baselines/3b/data.sha256`. Otherwise we run an unchanged control (`COOLDOWN_SHAPE=linear`) on our corpus.
+  - Treatment: `--cooldown-shape sqrt` (launcher: `COOLDOWN_SHAPE=sqrt`). It changes only the cooldown multiplier computed by `wsd_lr()` in `train.py`. The default `linear` reproduces the original function exactly.
+  - Held fixed: model architecture and parameter count, tokenizer, validation set, training bytes and order, and mixture boundaries. The cooldown still starts after update 12,817, together with the 50/25/25 mixture and the switch to full softmax. Also fixed: warmup (62 updates), peak LRs (Muon 8e-4, AdamW 6e-4), batch 20 × 2048 × 4, seed 1337. The new shape applies to both the Muon and AdamW groups, as the linear shape does today.
+- Parameters: 146,496,016 total / trainable / active; no auxiliary parameters (unchanged from the reference). Expected peak VRAM: same as the reference (~21 GB observed on the RTX 3090 by nvidia-smi).
+- Starting seed: random initialization, seed 1337. No inherited training budget.
+- Data: default Ultra-FineWeb L2/L3 corpus, rebuilt with `prepare_data.py` (pinned revisions); frozen tokenizer and validation; default mixture; no repeated exposure beyond the reference recipe.
+- Training token budget, evaluation grid, LR schedule: 2,999,910,400 tokens in 18,310 updates. Validation every 250 updates, plus the final checkpoint. WSD schedule: warmup 62 updates, stable to update 12,817, then a (1 − sqrt) cooldown reaching zero at the last update (18,310).
+- GPU model/allocation, estimated GPU-hours:
+  - Final runs: one rented RTX 3090 (Vast.ai), ~10.6 h per full run from scratch.
+  - Pilots/debugging: Modal (free credit), short runs.
+  - Planned (all runs from scratch): candidate ~10.6 h + ablation ~10.6 h + evaluation ~1 h + pilots ~2–3 h ≈ **25 GPU-hours** (≈ $8–12 on Vast.ai, plus storage). If the data hashes do not match, add ~10.6 h for our own control.
+  - Possible saving, pending instructor approval: start the ablation from the candidate's own `stage1_end.pt` (saved after update 12,817, before any cooldown step). This runs only the 5,493 cooldown updates (~3.2 h instead of ~10.6 h). The trainer allows a shape change on resume only before the cooldown starts. Any branching will be disclosed in the report.
+- Pilot, correctness check, and ablation:
+  - Correctness check (CPU, done): `tests/test_lr_schedule.py` checks the following.
+    - `linear` reproduces the original `wsd_lr` exactly at all 18,310 updates.
+    - All shapes are identical before the cooldown.
+    - Each cooldown starts at the peak LR, is non-increasing, and ends at exactly 0.
+    - The CLI default is `linear`.
+    - A resume can change the shape only before the cooldown has started.
+  - Pilot: a short run (a few hundred million tokens) with a shortened schedule, linear vs. (1 − sqrt), same seed. It confirms that the code runs end to end and that the logged LR follows the intended curve.
+  - Ablation: a full 3B run with a **cosine** cooldown, `lr = peak × ½(1 + cos(π f))`. Cosine has the same mean LR as linear (0.50) but about the same low-LR tail as (1 − sqrt): 20.5% vs. 19% of updates below 10% of peak. This separates the two explanations:
+    - **H-tail predicts** sqrt ≈ cosine < linear in final CE.
+    - **H-mean predicts** sqrt < cosine ≈ linear.
+    - Any other ordering supports neither explanation.
+- Stopping conditions: stop a run if the loss diverges, i.e. NaN/inf, or a validation CE clearly above the control curve at the same tokens before the cooldown. The latter should not happen, because the schedules are identical until update 12,817. The final checkpoint `final_l3_mix.pt` is saved at the exact token budget.
+- Final evaluation / untouched test plan: the frozen loss evaluator and the full four-task benchmark suite on the final checkpoint. Results are development-set results unless the instructor provides a held-out test set.
+- Primary references and code revisions:
+  - Hägele, A., Bakouch, E., Kosson, A., Ben Allal, L., Von Werra, L., Jaggi, M. (2024). *Scaling Laws and Compute-Optimal Training Beyond Fixed Training Durations.* arXiv:2405.18392v3 (17 Oct 2024). Sources used:
+    - Sec. 3.2: cooldown form `1 − sqrt((n − (N − N_decay)) / N_decay)`.
+    - Fig. 4: (1 − sqrt) beats linear, with the gap growing with training length.
+    - Sec. 3: benefits of longer cooldowns plateau around 20%.
+    - Optimizer: AdamW.
+  - Starter code: spindro/miniple-challenge v1.1.0, commit `9d61d150b88e394cb5d67ce49965136ca7e7f387`, plus our change on branch `track-a-cooldown-shape`.
+- Known risks or uncertainties:
+  - Single seed: the run-to-run noise is unknown, so small effects may be inconclusive.
+  - Small expected effect. In the paper, the advantage of (1 − sqrt) over linear grows with training length. Our run is short (3B tokens), and at 1B parameters / 100B tokens the paper's downstream scores were almost identical (46.23 vs. 46.20). Benchmark differences may therefore be within noise.
+  - The result may not transfer from AdamW to Muon, or from a 20% to a 30% cooldown. Here the cooldown also coincides with a data-mixture change and the switch to full softmax.
+  - Software or numerical differences between our environment and the reference run, to be disclosed.
+  - Rented-GPU interruptions. We mitigate them with checkpoints and `--resume` and report any replayed tokens.
+- Open questions sent to the instructor (no answer yet):
+  1. May we branch from the supplied `stage1_end.pt`? Or else, may we start the ablation from our own `stage1_end.pt`?
+  2. Is one seed enough for a complete submission? Is the 0.005-nat threshold appropriate? Will a held-out test set be provided?
+
+## Experiment ledger
+
+| Run | Change / hypothesis | Seed | Tokens | GPU-hours | Result / status | Next decision |
+|---|---|---:|---:|---:|---|---|
+| code | Added `--cooldown-shape {linear,sqrt,cosine}` (train.py) and `COOLDOWN_SHAPE` (scripts/train.sh); default linear. CPU test `tests/test_lr_schedule.py` | — | — | 0 (CPU) | 10/10 new tests pass (Windows 11, Python 3.13, CPU torch 2.15.0) | Run the full test suite on the Linux GPU machine; pilot |
+| control | Supplied 3B baseline, linear cooldown | 1337 | 2,999,910,400 | — (supplied) | CE 3.008244 (supplied) | Use after the data-hash parity check |
+| candidate | (1 − sqrt) cooldown | 1337 | 2,999,910,400 | | planned | |
+| ablation | Cosine cooldown (tests H-tail vs. H-mean) | 1337 | 2,999,910,400 | | planned | |

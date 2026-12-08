@@ -219,6 +219,14 @@ def parse_args():
     p.add_argument("--device", default="auto", help="auto, cuda, mps, cpu, cuda:0, ...")
     p.add_argument("--dtype", choices=["auto", "bf16", "fp16", "fp32"], default="auto")
 
+    p.add_argument(
+        "--cooldown-shape",
+        choices=COOLDOWN_SHAPES,
+        default="linear",
+        help="LR curve during the WSD cooldown, with f in [0, 1] the cooldown fraction: "
+             "linear = 1 - f (reference), sqrt = 1 - sqrt(f), cosine = (1 + cos(pi f)) / 2",
+    )
+
     p.add_argument("--seed", type=int, default=1337)
     p.add_argument("--resume", type=Path, default=None)
     return p.parse_args()
@@ -268,14 +276,46 @@ def make_optimizer(model: nn.Module, args, device: torch.device):
     return opt
 
 
+COOLDOWN_SHAPES = ("linear", "sqrt", "cosine")
+
+
+def cooldown_factor(frac: float, shape: str = "linear") -> float:
+    """Fraction of the peak LR left after ``frac`` (0..1) of the cooldown."""
+    if shape == "linear":
+        return 1.0 - frac
+    if shape == "sqrt":
+        return 1.0 - math.sqrt(frac)
+    if shape == "cosine":
+        # cos(pi) is not exactly -1 in floating point; pin the endpoint to zero.
+        return 0.0 if frac >= 1.0 else 0.5 * (1.0 + math.cos(math.pi * frac))
+    raise ValueError(f"Unknown cooldown shape {shape!r}; choose from {COOLDOWN_SHAPES}")
+
+
+def check_cooldown_shape_resume(ckpt_shape: str, shape: str, ckpt_step: int,
+                                stage1_steps: int) -> None:
+    """Allow a different cooldown shape only when branching before the cooldown starts.
+
+    Every shape gives the same LR before the cooldown, so branching from a checkpoint
+    saved at or before the last stable update (e.g. stage1_end.pt) is equivalent to
+    training with the new shape from scratch. Checkpoints written before this option
+    existed carry no shape and used the linear cooldown.
+    """
+    if ckpt_shape != shape and ckpt_step + 1 > stage1_steps:
+        raise ValueError(
+            f"Cannot change --cooldown-shape after the cooldown has started: "
+            f"checkpoint={ckpt_shape}, current={shape}"
+        )
+
+
 def wsd_lr(
     step: int,
     total_steps: int,
     stage1_steps: int,
     base_lr: float,
     warmup_steps: int,
+    cooldown_shape: str = "linear",
 ) -> float:
-    """Warmup -> Stable -> linear Decay to zero."""
+    """Warmup -> Stable -> Decay to zero (linear by default; see cooldown_factor)."""
     warmup_steps = max(1, int(warmup_steps))
 
     if step < warmup_steps:
@@ -290,7 +330,7 @@ def wsd_lr(
     if decay_steps == 1:
         return 0.0
     frac = min(1.0, decay_index / (decay_steps - 1))
-    return base_lr * (1.0 - frac)
+    return base_lr * cooldown_factor(frac, cooldown_shape)
 
 
 def save_checkpoint(
@@ -638,6 +678,7 @@ def main():
         "warmup_steps": warmup_steps,
         "warmup_scheduled_tokens": warmup_scheduled_tokens,
         "lr": args.lr,
+        "cooldown_shape": args.cooldown_shape,
         "sampled_softmax": args.sampled_softmax,
         "full_softmax_at_decay": args.full_softmax_at_decay,
         "data_mix_patterns": {
@@ -664,6 +705,7 @@ def main():
         f"warmup:  {warmup_steps:,} steps ({warmup_scheduled_tokens:,} predicted tokens; "
         f"requested {args.warmup_tokens:,}) -> peak LR {args.lr:.2e}"
     )
+    print(f"cooldown shape: {args.cooldown_shape}")
     print(f"uniform-prediction NLL baseline: log(V)={math.log(vocab_size):.4f}")
     if sampled_builder is not None:
         transitions = schedule_transitions(
@@ -706,6 +748,10 @@ def main():
             if (ckpt_schedule.get("data_mix_patterns") != schedule["data_mix_patterns"]
                     and int(ckpt["step"]) + 1 > mix_start_steps):
                 raise ValueError("Cannot change the data-mixture schedule after the mix has started")
+            check_cooldown_shape_resume(
+                ckpt_schedule.get("cooldown_shape", "linear"), args.cooldown_shape,
+                int(ckpt["step"]), stage1_steps,
+            )
             for key in (
                 "micro_batch",
                 "grad_accum",
@@ -798,6 +844,7 @@ def main():
             stage1_steps,
             1.0,
             warmup_steps,
+            args.cooldown_shape,
         )
         lr = args.lr * lr_factor
         for group in optimizer.param_groups:
