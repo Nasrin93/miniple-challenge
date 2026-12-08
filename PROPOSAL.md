@@ -1,6 +1,6 @@
 # Experiment proposal — Cooldown shape in the WSD schedule
 
-- Team / authors: **Nasrin Hamidi (team leader)**, Noah Sisay Feleke, Elizabeth Fernando, Chamanoy Sotvoldieva
+- Team / authors: Nasrin Hamidi, Noah Sisay Feleke, Elizabeth Fernando, Chamanoy Sotvoldieva
 - Primary track: **A — Quality at equal tokens** (random initialization, exact 2,999,910,400-token budget)
 - One-sentence research question: At a fixed 3B-token budget, does replacing the linear learning-rate cooldown with a (1 − sqrt) cooldown lower the final validation loss of the 146.5M MiniPLE model?
 - Hypothesis and mechanism:
