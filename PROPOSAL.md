@@ -35,7 +35,8 @@
   - Final runs: one rented RTX 3090 (Vast.ai), ~10.6 h per full run from scratch.
   - Pilots/debugging: Modal (free credit), short runs.
   - Planned (all runs from scratch): candidate ~10.6 h + ablation ~10.6 h + evaluation ~1 h + pilots ~2–3 h ≈ **25 GPU-hours** (≈ $8–12 on Vast.ai, plus storage). If the data hashes do not match, add ~10.6 h for our own control.
-  - Possible saving, pending instructor approval: start the ablation from the candidate's own `stage1_end.pt` (saved after update 12,817, before any cooldown step). This runs only the 5,493 cooldown updates (~3.2 h instead of ~10.6 h). The trainer allows a shape change on resume only before the cooldown starts. Any branching will be disclosed in the report.
+  - **Approved by the instructor (2026-12-09):** the ablation branches from the candidate's own `stage1_end.pt` (saved after update 12,817, before any cooldown step), so its training prefix is identical to the candidate's. It runs only the 5,493 cooldown updates (~3.2 h instead of ~10.6 h). The trainer allows a shape change on resume only before the cooldown starts. This branching will be disclosed in the report. The instructor's own baseline checkpoints are not shared, so the candidate trains fully from scratch.
+  - Revised total: candidate ~10.6 h + branched ablation ~3.2 h + evaluation ~1 h + setup/data/pilot ~2.5 h ≈ **17–18 GPU-hours**.
 - Pilot, correctness check, and ablation:
   - Correctness check (CPU, done): `tests/test_lr_schedule.py` checks the following.
     - `linear` reproduces the original `wsd_lr` exactly at all 18,310 updates.
@@ -44,7 +45,7 @@
     - The CLI default is `linear`.
     - A resume can change the shape only before the cooldown has started.
   - Pilot: a short run (a few hundred million tokens) with a shortened schedule, linear vs. (1 − sqrt), same seed. It confirms that the code runs end to end and that the logged LR follows the intended curve.
-  - Ablation: a full 3B run with a **cosine** cooldown, `lr = peak × ½(1 + cos(π f))`. Cosine has the same mean LR as linear (0.50) but about the same low-LR tail as (1 − sqrt): 20.5% vs. 19% of updates below 10% of peak. This separates the two explanations:
+  - Ablation: a 3B-token run with a **cosine** cooldown, branched from the candidate's `stage1_end.pt` (identical prefix), `lr = peak × ½(1 + cos(π f))`. Cosine has the same mean LR as linear (0.50) but about the same low-LR tail as (1 − sqrt): 20.5% vs. 19% of updates below 10% of peak. This separates the two explanations:
     - **H-tail predicts** sqrt ≈ cosine < linear in final CE.
     - **H-mean predicts** sqrt < cosine ≈ linear.
     - Any other ordering supports neither explanation.
@@ -63,9 +64,10 @@
   - The result may not transfer from AdamW to Muon, or from a 20% to a 30% cooldown. Here the cooldown also coincides with a data-mixture change and the switch to full softmax.
   - Software or numerical differences between our environment and the reference run, to be disclosed.
   - Rented-GPU interruptions. We mitigate them with checkpoints and `--resume` and report any replayed tokens.
-- Open questions sent to the instructor (no answer yet):
-  1. May we branch from the supplied `stage1_end.pt`? Or else, may we start the ablation from our own `stage1_end.pt`?
-  2. Is one seed enough for a complete submission? Is the 0.005-nat threshold appropriate? Will a held-out test set be provided?
+- Questions sent to the instructor, with the answers received on 2026-12-09:
+  1. Branching: the supplied baseline checkpoint will not be shared. The ablation may branch from our own scratch-run checkpoint, provided the training prefix is identical and the branching is disclosed in the report.
+  2. Seeds: one seed (1337) for the candidate and the ablation is enough for a complete Track A submission; results are reported as preliminary, and no additional seeds are needed.
+  3. Not answered: whether the 0.005-nat threshold is appropriate, and whether a held-out test set will be provided. We keep the threshold fixed as stated above and report development-set results.
 
 ## Experiment ledger
 
@@ -74,4 +76,4 @@
 | code | Added `--cooldown-shape {linear,sqrt,cosine}` (train.py) and `COOLDOWN_SHAPE` (scripts/train.sh); default linear. CPU test `tests/test_lr_schedule.py` | — | — | 0 (CPU) | 10/10 new tests pass (Windows 11, Python 3.13, CPU torch 2.15.0) | Run the full test suite on the Linux GPU machine; pilot |
 | control | Supplied 3B baseline, linear cooldown | 1337 | 2,999,910,400 | — (supplied) | CE 3.008244 (supplied) | Use after the data-hash parity check |
 | candidate | (1 − sqrt) cooldown | 1337 | 2,999,910,400 | | planned | |
-| ablation | Cosine cooldown (tests H-tail vs. H-mean) | 1337 | 2,999,910,400 | | planned | |
+| ablation | Cosine cooldown (tests H-tail vs. H-mean), branched from the candidate's `stage1_end.pt` (instructor-approved) | 1337 | 2,999,910,400 (shared prefix 2,099,937,280 + cooldown 899,973,120) | | planned | |
