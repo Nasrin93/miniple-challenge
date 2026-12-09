@@ -87,8 +87,9 @@ class WsdScheduleTests(unittest.TestCase):
         base = ["train.py", "--data-dir", "data"]
         with mock.patch.object(sys, "argv", base):
             self.assertEqual(train.parse_args().cooldown_shape, "linear")
-        with mock.patch.object(sys, "argv", base + ["--cooldown-shape", "sqrt"]):
-            self.assertEqual(train.parse_args().cooldown_shape, "sqrt")
+        for shape in train.COOLDOWN_SHAPES:  # parser choices stay in sync with the schedule
+            with mock.patch.object(sys, "argv", base + ["--cooldown-shape", shape]):
+                self.assertEqual(train.parse_args().cooldown_shape, shape)
         with mock.patch.object(sys, "argv", base + ["--cooldown-shape", "exp"]), \
                 mock.patch("sys.stderr"), self.assertRaises(SystemExit):
             train.parse_args()

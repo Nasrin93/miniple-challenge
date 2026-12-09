@@ -221,7 +221,8 @@ def parse_args():
 
     p.add_argument(
         "--cooldown-shape",
-        choices=COOLDOWN_SHAPES,
+        # Literal (not COOLDOWN_SHAPES): scripts/check_starter.py runs parse_args in isolation.
+        choices=("linear", "sqrt", "cosine"),
         default="linear",
         help="LR curve during the WSD cooldown, with f in [0, 1] the cooldown fraction: "
              "linear = 1 - f (reference), sqrt = 1 - sqrt(f), cosine = (1 + cos(pi f)) / 2",
