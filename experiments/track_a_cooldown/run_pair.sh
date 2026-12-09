@@ -14,13 +14,17 @@ export GPU_ID="${GPU_ID:-0}"
 case "$mode" in
   pilot)
     # 610 stable updates (mixture from update 366) + 305 cooldown updates.
+    # The trainer requires the prepared data's mix boundary to match, so the pilot
+    # uses its own small corpus, which the launcher prepares on first use.
     export STAGE1_TOKENS=100000000 DECAY_TOKENS=50000000 MIX_START_TOKENS=60000000
+    export DATA_DIR=data/pilot_150m
     candidate=runs/pilot_sqrt_150m
     ablation=runs/pilot_cosine_branch_150m
     ;;
   full)
     # Launcher defaults: 12,817 stable + 5,493 cooldown updates = 2,999,910,400 tokens.
     unset STAGE1_TOKENS DECAY_TOKENS MIX_START_TOKENS WARMUP_TOKENS
+    export DATA_DIR=data/ultrafineweb_3b
     candidate=runs/track_a_sqrt_3b
     ablation=runs/track_a_cosine_branch_3b
     ;;
