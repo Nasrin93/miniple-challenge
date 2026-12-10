@@ -1,0 +1,17 @@
+2026-12-09T10:15:59Z candidate start: runs/pilot_sqrt_150m (sqrt)
+Prepared data and frozen validation/tokenizer verified: data/ultrafineweb_3b
+device: cuda; autocast dtype: torch.bfloat16
+trainable parameters: 146,496,016 (146.496M)
+position encoding: local=RoPE; global=NoPE
+attention layout: GGLLLGLLLGLLLGLLLG
+attention windows: local=256; global/context=2048
+learned attention sinks: 144 (one logit per head)
+optimizer muon: 87,736,320 parameters; peak_lr=0.0008; decay=0.1
+optimizer adamw: 58,759,696 parameters; peak_lr=0.0006; decay=0.0
+Traceback (most recent call last):
+  File "/workspace/miniple-challenge/train.py", line 990, in <module>
+    main()
+  File "/workspace/miniple-challenge/train.py", line 630, in main
+    raise ValueError("Prepared data mix boundary does not match --mix-start-tokens")
+ValueError: Prepared data mix boundary does not match --mix-start-tokens
+PILOT_DONE exit=1 at 2026-12-09T10:16:08Z

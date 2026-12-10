@@ -1,0 +1,11 @@
+runs/track_a_sqrt_3b: shape=sqrt resume=None first_step=1 last_step=18310/18310 cooldown_from=12818 records=1832 worst_rel_err=0.00e+00
+  step  12820  f=0.000  lr/peak=0.9809  loss=2.9173
+  step  13730  f=0.166  lr/peak=0.5925  loss=2.8408
+  step  14640  f=0.332  lr/peak=0.4240  loss=2.7607
+  step  15550  f=0.497  lr/peak=0.2947  loss=2.7696
+  step  16460  f=0.663  lr/peak=0.1857  loss=2.7220
+  step  17370  f=0.829  lr/peak=0.0896  loss=2.7056
+  step  18280  f=0.995  lr/peak=0.0027  loss=2.7285
+  step  18310  f=1.000  lr/peak=0.0000  loss=2.7132
+  validation: 17750:3.0130, 18000:3.0100, 18250:3.0080, 18310:3.0078
+  PASS

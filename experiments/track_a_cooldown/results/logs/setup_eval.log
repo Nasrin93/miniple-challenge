@@ -1,0 +1,5 @@
+  File "<string>", line 1
+    import torch, lm_eval, flash_attn; print(evalenv ok, torch.__version__, lm_eval.__version__ if hasattr(lm_eval,__version__) else ")
+                                                                                                                                     ^
+SyntaxError: unterminated string literal (detected at line 1)
+EXIT=1

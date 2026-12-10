@@ -77,6 +77,50 @@
 | data | `prepare_data.py --out-dir data/ultrafineweb_3b` on Vast.ai RTX 3090 host (AMD EPYC 7452, Ubuntu 24.04, Python 3.12.3, torch 2.8.0+cu128, flash-attn 2.8.3.post1, liger 0.8.4) | 1337 | — | ~1.0 (CPU work on GPU host, 09:06–10:04 UTC 2026-12-09) | `--validate-data-only` passed; **all 4 training streams + tokenizer + validation SHA256 OK** vs `baselines/3b/data.sha256` | Use supplied baseline as control |
 | pilot attempt 1 | `MODE=pilot` on the full corpus, mix start 60M tokens | 1337 | 0 | ~0.01 | **Failed by design:** trainer refused a mix boundary different from the prepared data's (1.5B). Folder kept: `runs/pilot_sqrt_150m_failed_mix_boundary` | Pilot gets its own small corpus |
 | pilot | `MODE=pilot` (`data/pilot_150m`; 610 stable + 305 cooldown updates): sqrt candidate, then cosine branched from its `stage1_end.pt` (SHA256 `d90a5b1f…a9df8b`) | 1337 | 149,913,600 + branch 49,971,200 | ~1.0 (10:19–11:20 UTC) | Both completed. `check_lr_log.py`: logged AdamW and Muon LR match the schedule with **zero error** for both shapes; branch resumed at update 611 at peak LR. Speed ~82,000 tok/s, peak memory 19.2 GiB. Pilot CEs (sqrt 3.879, cosine 3.849 at 150M tokens) are smoke-test values only, not evidence | Launch full runs |
-| control | Supplied 3B baseline, linear cooldown | 1337 | 2,999,910,400 | — (supplied) | CE 3.008244 (supplied) | Use after the data-hash parity check |
-| candidate | (1 − sqrt) cooldown, `MODE=full bash experiments/track_a_cooldown/run_pair.sh` at commit `2a29ce6`, `runs/track_a_sqrt_3b` | 1337 | 2,999,910,400 | | **running** since 11:51 UTC 2026-12-09 | Ablation starts automatically after it |
-| ablation | Cosine cooldown (tests H-tail vs. H-mean), branched from the candidate's `stage1_end.pt` (instructor-approved) | 1337 | 2,999,910,400 (shared prefix 2,099,937,280 + cooldown 899,973,120) | | planned | |
+| control | Supplied 3B baseline, linear cooldown; official checkpoint downloaded and verified (SHA256 `c548e59d…40905a`, full hashes in `experiments/track_a_cooldown/results/track_a_eval/checkpoints.sha256`), re-evaluated on our machine | 1337 | 2,999,910,400 | — (supplied) + eval | **CE 3.0082439556717873**, identical to the supplied value on our machine | Control confirmed |
+| candidate | (1 − sqrt) cooldown, `MODE=full bash experiments/track_a_cooldown/run_pair.sh` at commit `2a29ce6`, `runs/track_a_sqrt_3b` | 1337 | 2,999,910,400 | 10.66 (11:51–22:31 UTC 2026-12-09, no interruption) | **CE 3.007765 (−0.00048 vs control) → inconclusive** under the pre-set ±0.005 rule. `check_lr_log.py` PASS. Pre-cooldown validation CE within ±0.002 of the baseline at equal steps | Report as preliminary |
+| ablation | Cosine cooldown (tests H-tail vs. H-mean), branched from the candidate's `stage1_end.pt` (SHA256 `0e3352db…138f06`, update 12,817; instructor-approved), `runs/track_a_cosine_branch_3b` | 1337 | 2,999,910,400 (shared prefix 2,099,937,280 + cooldown 899,973,120) | 3.47 (22:31–02:00 UTC) | **CE 3.013634** (+0.0054 vs control, +0.0059 vs candidate on the identical prefix). `check_lr_log.py` PASS | Ordering sqrt ≈ linear < cosine supports neither H-tail nor H-mean |
+| evaluation | `experiments/track_a_cooldown/evaluate_all.sh`, same machine, all three checkpoints | — | — | 0.23 (02:00–02:14 UTC 2026-12-10) | Results in `experiments/track_a_cooldown/results/track_a_eval/`; benchmark differences within ~1–2 standard errors | Write report |
+
+**Total GPU time used:** about 17 GPU-hours on one RTX 3090 (data ~1.0, pilot ~1.0, candidate 10.66, ablation 3.47, evaluation 0.23, plus setup).
+
+## Results (preliminary, one seed)
+
+Frozen full-vocabulary validation CE, all evaluated on the same machine (RTX 3090, torch 2.8.0+cu128, BF16, batch 20):
+
+| Model | Cooldown | Final CE | Δ vs control |
+|---|---|---:|---:|
+| control | linear | 3.008244 | — |
+| candidate | 1 − sqrt | 3.007765 | −0.00048 |
+| ablation | cosine (branched) | 3.013634 | +0.00539 |
+
+Validation CE during the cooldown (updates 12,817 → 18,310):
+
+| Update | linear | 1 − sqrt | cosine |
+|---:|---:|---:|---:|
+| 13,500 | 3.1503 | 3.1232 | 3.1614 |
+| 14,500 | 3.1213 | 3.0868 | 3.1356 |
+| 15,500 | 3.0881 | 3.0585 | 3.0923 |
+| 16,500 | 3.0545 | 3.0343 | 3.0485 |
+| 17,500 | 3.0247 | 3.0155 | 3.0186 |
+| 18,310 | 3.0082 | 3.0078 | 3.0136 |
+
+Zero-shot benchmarks (full sets, raw acc / acc_norm):
+
+| Task | control | candidate | ablation |
+|---|---|---|---|
+| HellaSwag | 0.2947 / 0.3260 | 0.2963 / 0.3300 | 0.2959 / 0.3301 |
+| PIQA | 0.6485 / 0.6284 | 0.6469 / 0.6322 | 0.6513 / 0.6317 |
+| ARC-Easy | 0.5463 / 0.4760 | 0.5421 / 0.4802 | 0.5421 / 0.4848 |
+| ARC-Challenge | 0.2142 / 0.2637 | 0.2372 / 0.2526 | 0.2449 / 0.2577 |
+
+Standard errors are about ±0.005 (HellaSwag), ±0.011 (PIQA), ±0.010 (ARC-Easy) and ±0.012 (ARC-Challenge), so no benchmark difference is meaningful.
+
+Interpretation:
+- The (1 − sqrt) cooldown reached a much lower CE in the middle of the cooldown (−0.035 at update 14,500), but linear caught up almost completely by the end. At the full budget the gain is 0.0005 nats, below our pre-set 0.005 threshold: **inconclusive**.
+- Cosine finished 0.0059 nats worse than (1 − sqrt) on an identical prefix, although both have a similar low-LR tail. This contradicts H-tail. Cosine and linear share the same mean LR but differ by 0.0054, which also contradicts H-mean. The observed ordering, sqrt ≈ linear < cosine, supports neither explanation.
+- Limitations:
+  - One seed only.
+  - The comparison with the control mixes two different training prefixes. Pre-cooldown differences were about ±0.002.
+  - The 0.005 threshold was not confirmed by the instructor.
+  - All results are on the development (validation) set.

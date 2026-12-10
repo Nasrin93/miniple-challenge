@@ -1,0 +1,11 @@
+runs/track_a_cosine_branch_3b: shape=cosine resume=runs/track_a_sqrt_3b/stage1_end.pt first_step=12818 last_step=18310/18310 cooldown_from=12818 records=551 worst_rel_err=0.00e+00
+  step  12818  f=0.000  lr/peak=1.0000  loss=2.9231
+  step  13720  f=0.164  lr/peak=0.9349  loss=2.8658
+  step  14630  f=0.330  lr/peak=0.7546  loss=2.8678
+  step  15540  f=0.496  lr/peak=0.5069  loss=2.7921
+  step  16450  f=0.661  lr/peak=0.2573  loss=2.7595
+  step  17360  f=0.827  lr/peak=0.0720  loss=2.7299
+  step  18270  f=0.993  lr/peak=0.0001  loss=2.7393
+  step  18310  f=1.000  lr/peak=0.0000  loss=2.7158
+  validation: 17750:3.0159, 18000:3.0141, 18250:3.0137, 18310:3.0136
+  PASS
